@@ -1,30 +1,65 @@
-# Financial-Engineering
+# CDS-Bootstrap-Matlab
 
-MATLAB code from the *Financial Engineering* course of my MSc in Mathematical Engineering (Politecnico di Milano).
-It is built as a small library of reusable pricing and calibration routines.
+MATLAB library, written for the *Financial Engineering* course of my MSc in Mathematical Engineering (Politecnico di
+Milano). It builds the **survival-probability curve** P(t₀, tᵢ) and the **piecewise-constant hazard-rate curve** λ of a reference
+entity from its CDS par spreads, after bootstrapping the risk-free discount curve that the CDS legs are discounted on.
 
-## Contents
+## Pipeline
 
-| Folder | What it does |
-|---|---|
-| [`CDS_BOOTSTRAP`](CDS_BOOTSTRAP) | Bootstraps a discount curve from deposits, futures and swaps, then a **survival-probability and hazard-rate curve from CDS spreads**, using three methods: no accrual, with accrual, and Jarrow–Turnbull. |
+1. **Discount curve** (`bootstrap.m`, `readExcelData.m`, `zeroRates.m`). The bootstrap reads bid/ask quotes and uses
+   their mid-prices:
+   - **deposits** give the short end directly (Act/360);
+   - **STIR futures** give forward discount factors. The discount at each value date comes from linear interpolation
+     of zero rates, or flat extrapolation;
+   - **swaps** give the long end. Missing annual swap rates are filled by spline interpolation, then the curve is
+     bootstrapped one maturity at a time on 30/360 fixed legs.
+2. **CDS curve** (`bootstrapCDS.m`). One entry point dispatches to the chosen method with `flag`:
 
-## CDS bootstrap in one picture
+| `flag` | File | Method |
+|---|---|---|
+| 1 | `bootstrapCDS_NOaccrual.m` | Exact bootstrap, ignoring the premium accrued between the last payment date and default. |
+| 2 | `bootstrapCDS_accrual.m` | Exact bootstrap including the accrual term (half a period of premium on default). |
+| 3 | `bootstrapCDS_JT.m` | Jarrow–Turnbull approximation: λ = S / (1 − R), constant up to each maturity. |
 
-The demo (`CDS_BOOTSTRAP/LIB_BOOTSTRAP_CDS.m`) uses market data with settlement on 2 Feb 2023. It takes CDS spreads of
-40, 44, 47, 49, 51 and 52 bp for maturities of 1 to 6 years, with a 40% recovery rate. It gives:
+For each maturity tᵢ the bootstrap solves *premium leg = protection leg*:
 
-| Maturity | Survival probability, exact (with accrual) | Hazard rate, exact | Survival probability, Jarrow–Turnbull |
-|---|---|---|---|
-| 1y | 98.67% | 0.67% | 98.67% |
-| 2y | 97.82% | 0.87% | 97.82% |
-| 3y | 96.91% | 0.94% | 96.91% |
-| 4y | 95.99% | 0.95% | 96.00% |
-| 5y | 95.02% | 1.02% | 95.02% |
-| 6y | 94.10% | 0.97% | 94.10% |
+```
+S_i · Σ_j δ(t_{j-1}, t_j) B(t₀, t_j) P(t₀, t_j)   [+ accrual: S_i · Σ_j δ/2 · B(t₀, t_j) (P(t₀, t_{j-1}) − P(t₀, t_j))]
+    = (1 − R) · Σ_j B(t₀, t_j) (P(t₀, t_{j-1}) − P(t₀, t_j))
+```
 
-Ignoring the accrual term changes the survival probabilities by at most 3 × 10⁻⁴. The Jarrow–Turnbull shortcut
-(λ = S / (1 − R)) stays within 10⁻⁴ of the exact bootstrap. See the [folder README](CDS_BOOTSTRAP) for the method.
+Only P(t₀, tᵢ) is unknown at step i, so it has a closed form. The hazard rates then follow from
+λᵢ = −ln(P(t₀, tᵢ) / P(t₀, tᵢ₋₁)) / (tᵢ − tᵢ₋₁). The derivation is commented in full in `bootstrapCDS_NOaccrual.m` and
+`bootstrapCDS_accrual.m`.
+
+## Running it
+
+Open MATLAB in the repository folder and run `LIB_BOOTSTRAP_CDS.m`. The script:
+- prints the survival probabilities and hazard rates for the three methods;
+- prints the differences between the methods;
+- plots both curves.
+
+Change `spreadsCDS`, `recovery` and `datesCDS` at the top of the script to bootstrap another name.
+
+Results on the bundled data (settlement 2 Feb 2023, spreads 40 to 52 bp, R = 40%):
+
+| Maturity | P, no accrual | P, with accrual | P, Jarrow–Turnbull | λ, with accrual |
+|---|---|---|---|---|
+| 1y | 0.98682 | 0.98674 | 0.98672 | 0.00667 |
+| 2y | 0.97835 | 0.97823 | 0.97822 | 0.00869 |
+| 3y | 0.96928 | 0.96911 | 0.96913 | 0.00936 |
+| 4y | 0.96014 | 0.95992 | 0.95997 | 0.00953 |
+| 5y | 0.95043 | 0.95017 | 0.95023 | 0.01021 |
+| 6y | 0.94125 | 0.94095 | 0.94105 | 0.00969 |
+
+The accrual term moves P by at most 3 × 10⁻⁴: it is about two orders of magnitude smaller than the other terms, which
+is why it is usually neglected. Jarrow–Turnbull stays within 10⁻⁴ of the exact curve. Its hazard rate at tᵢ is close
+to the average of the exact rates up to tᵢ.
+
+## Limits
+
+`bootstrap.m` is written for the bundled dataset: the swap schedule (1 February from 2025) and the first swap coupon
+date (2 Feb 2024) are hard-coded. Using another market date means changing those lines.
 
 ## Requirements
 
